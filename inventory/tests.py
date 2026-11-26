@@ -8,7 +8,7 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Book, Category, Order, OrderItem
+from .models import Book, Category, Order, OrderItem, Cart, CartItem
 
 
 User = get_user_model()
@@ -51,6 +51,16 @@ class BookNestAPITests(APITestCase):
         # URLs
         self.book_list_url = reverse("book-list")
         self.order_list_url = reverse("order-list")
+
+    def checkout_payload(self):
+        return {
+            "recipient_first_name": "Test",
+            "recipient_last_name": "Customer",
+            "phone_number": "09123456789",
+            "city": "Tehran",
+            "postal_code": "1234567890",
+            "shipping_address": "Test street, building 1, unit 2",
+        }
 
     def test_book_list_and_search(self):
         response = self.client.get(
@@ -205,26 +215,25 @@ class BookNestAPITests(APITestCase):
     def test_creating_order_decreases_stock(self):
         self.client.force_authenticate(user=self.user)
 
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(
+            cart=cart,
+            book=self.book,
+            quantity=2,
+        )
+
         response = self.client.post(
-            self.order_list_url,
-            {
-                "items": [
-                    {
-                        "book": self.book.id,
-                        "quantity": 2,
-                    }
-                ]
-            },
-            format="json"
+            reverse("checkout"),
+            self.checkout_payload(),
+            format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED
+            status.HTTP_201_CREATED,
         )
 
         self.book.refresh_from_db()
-
         self.assertEqual(self.book.stock, 3)
 
         order = Order.objects.get(id=response.data["id"])
@@ -233,52 +242,55 @@ class BookNestAPITests(APITestCase):
         self.assertEqual(item.unit_price, Decimal("30.00"))
         self.assertEqual(item.line_total, Decimal("60.00"))
         self.assertEqual(order.total_price, Decimal("60.00"))
+        self.assertFalse(CartItem.objects.filter(cart=cart).exists())
+
 
     def test_order_cannot_exceed_stock(self):
         self.client.force_authenticate(user=self.user)
 
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(
+            cart=cart,
+            book=self.book,
+            quantity=6,
+        )
+
         response = self.client.post(
-            self.order_list_url,
-            {
-                "items": [
-                    {
-                        "book": self.book.id,
-                        "quantity": 6,
-                    }
-                ]
-            },
-            format="json"
+            reverse("checkout"),
+            self.checkout_payload(),
+            format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_400_BAD_REQUEST
+            status.HTTP_400_BAD_REQUEST,
         )
-
         self.assertEqual(Order.objects.count(), 0)
 
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 5)
+        self.assertTrue(CartItem.objects.filter(cart=cart).exists())
+
 
     def test_cancelling_order_restores_stock(self):
         self.client.force_authenticate(user=self.user)
 
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(
+            cart=cart,
+            book=self.book,
+            quantity=2,
+        )
+
         response = self.client.post(
-            self.order_list_url,
-            {
-                "items": [
-                    {
-                        "book": self.book.id,
-                        "quantity": 2,
-                    }
-                ]
-            },
-            format="json"
+            reverse("checkout"),
+            self.checkout_payload(),
+            format="json",
         )
 
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED
+            status.HTTP_201_CREATED,
         )
 
         order_id = response.data["id"]
@@ -288,18 +300,17 @@ class BookNestAPITests(APITestCase):
 
         cancel_url = reverse(
             "order-cancel",
-            kwargs={"pk": order_id}
+            kwargs={"pk": order_id},
         )
-
         cancel_response = self.client.post(
             cancel_url,
             {},
-            format="json"
+            format="json",
         )
 
         self.assertEqual(
             cancel_response.status_code,
-            status.HTTP_200_OK
+            status.HTTP_200_OK,
         )
 
         self.book.refresh_from_db()
@@ -312,16 +323,16 @@ class BookNestAPITests(APITestCase):
         second_cancel = self.client.post(
             cancel_url,
             {},
-            format="json"
+            format="json",
         )
-
         self.assertEqual(
             second_cancel.status_code,
-            status.HTTP_400_BAD_REQUEST
+            status.HTTP_400_BAD_REQUEST,
         )
 
         self.book.refresh_from_db()
         self.assertEqual(self.book.stock, 5)
+
 
     def test_user_cannot_view_another_users_order(self):
         order = Order.objects.create(user=self.other_user)
@@ -337,32 +348,48 @@ class BookNestAPITests(APITestCase):
             status.HTTP_404_NOT_FOUND
         )
 
-    def test_duplicate_book_is_rejected_in_same_order(self):
+    def test_adding_same_book_twice_creates_one_order_item(self):
         self.client.force_authenticate(user=self.user)
 
-        response = self.client.post(
-            self.order_list_url,
-            {
-                "items": [
-                    {
-                        "book": self.book.id,
-                        "quantity": 1,
-                    },
-                    {
-                        "book": self.book.id,
-                        "quantity": 2,
-                    },
-                ]
-            },
-            format="json"
-        )
+        add_url = reverse("cart-item-add")
 
+        first_response = self.client.post(
+            add_url,
+            {"book_id": self.book.id, "quantity": 1},
+            format="json",
+        )
         self.assertEqual(
-            response.status_code,
-            status.HTTP_400_BAD_REQUEST
+            first_response.status_code,
+            status.HTTP_200_OK,
         )
 
-        self.assertEqual(Order.objects.count(), 0)
+        second_response = self.client.post(
+            add_url,
+            {"book_id": self.book.id, "quantity": 2},
+            format="json",
+        )
+        self.assertEqual(
+            second_response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        cart = Cart.objects.get(user=self.user)
+        self.assertEqual(cart.items.count(), 1)
+        self.assertEqual(cart.items.get(book=self.book).quantity, 3)
+
+        checkout_response = self.client.post(
+            reverse("checkout"),
+            self.checkout_payload(),
+            format="json",
+        )
+        self.assertEqual(
+            checkout_response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        order = Order.objects.get(id=checkout_response.data["id"])
+        self.assertEqual(order.items.count(), 1)
+        self.assertEqual(order.items.get(book=self.book).quantity, 3)
 
         self.book.refresh_from_db()
-        self.assertEqual(self.book.stock, 5)
+        self.assertEqual(self.book.stock, 2)

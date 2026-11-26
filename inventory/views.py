@@ -45,6 +45,8 @@ class BookListView(APIView):
     pagination_class = BookListPagination
 
     @extend_schema(
+    auth=[],
+    operation_id="book_list",
     summary="List books",
     description=(
         "Returns a paginated list of books. "
@@ -189,8 +191,11 @@ class BookListView(APIView):
             status=status.HTTP_400_BAD_REQUEST
         )
 class BookDetailView(APIView):
+    serializer_class = BookSerializer
     permission_classes = [IsAdminOrReadOnly]
     @extend_schema(
+    auth=[],
+    operation_id="book_detail_retrieve",
     summary="Retrieve a book",
     responses={
         200: BookSerializer,
@@ -338,13 +343,16 @@ class OrderDetailView(APIView):
 
 
 class OrderCancelView(APIView):
+    serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
     @extend_schema(
+    operation_id="order_cancel",
     summary="Cancel an order",
     description=(
         "Cancels a pending order and restores "
-        "the reserved book quantities to stock."
+        "the book quantities to stock."
     ),
+    request=None,
     responses={
         200: OrderSerializer,
         400: OpenApiResponse(
@@ -775,15 +783,17 @@ class CheckoutView(APIView):
 
 
 class DemoPaymentView(APIView):
+    serializer_class = DemoPaymentResponseSerializer
     permission_classes = [IsAuthenticated]
 
-    
     @extend_schema(
+    operation_id="order_simulate_payment",
     summary="Simulate order payment",
     description=(
-        "Marks an eligible pending order as paid for demonstration "
+        "Marks an eligible order as paid for demonstration "
         "purposes only. No real money is charged."
     ),
+    request=None,
     responses={
         200: DemoPaymentResponseSerializer,
         400: OpenApiResponse(

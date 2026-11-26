@@ -303,7 +303,7 @@ class PasswordResetRequestView(APIView):
                         "The password reset email was not accepted."
                     )
 
-            except (smtplib.SMTPException, OSError, RuntimeError):
+            except (smtplib.SMTPException,OSError,RuntimeError,) as exc:
                 # Do not leave a usable code if delivery failed.
                 PasswordResetCode.objects.filter(
                     pk=reset_code.pk

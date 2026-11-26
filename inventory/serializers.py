@@ -56,7 +56,11 @@ class BookPaginationSerializer(serializers.Serializer):
 
 class OrderItemSerializer(serializers.ModelSerializer):
 
-    line_total = serializers.ReadOnlyField()
+    line_total = serializers.DecimalField(
+    max_digits=14,
+    decimal_places=2,
+    read_only=True,
+    )
 
     class Meta:
         model = OrderItem
@@ -91,7 +95,11 @@ class OrderSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    total_price = serializers.ReadOnlyField()
+    total_price = serializers.DecimalField(
+    max_digits=18,
+    decimal_places=2,
+    read_only=True,
+    )
 
     class Meta:
         model = Order
@@ -152,7 +160,11 @@ class CartBookSerializer(serializers.ModelSerializer):
 
 class CartItemSerializer(serializers.ModelSerializer):
     book = CartBookSerializer(read_only=True)
-    line_total = serializers.ReadOnlyField()
+    line_total = serializers.DecimalField(
+    max_digits=14,
+    decimal_places=2,
+    read_only=True,
+    )
 
     class Meta:
         model = CartItem
@@ -167,32 +179,25 @@ class CartItemSerializer(serializers.ModelSerializer):
             "book",
             "line_total",
         ]
-
-
 class CartSerializer(serializers.ModelSerializer):
-    items = CartItemSerializer(
-        many=True,
-        read_only=True,
-    )
-
-    total_price = serializers.ReadOnlyField()
-
-    class Meta:
-        model = Cart
-        fields = [
-            "id",
-            "items",
-            "total_price",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = [
-            "id",
-            "items",
-            "total_price",
-            "created_at",
-            "updated_at",
-        ]
+    items = CartItemSerializer(many=True,read_only=True,)
+    total_price = serializers.DecimalField(max_digits=18,decimal_places=2,read_only=True,)
+class Meta:
+    model = Cart
+    fields = [
+        "id",
+        "items",
+        "total_price",
+        "created_at",
+        "updated_at",
+    ]
+    read_only_fields = [
+        "id",
+        "items",
+        "total_price",
+        "created_at",
+        "updated_at",
+    ]
 
 
 class AddCartItemSerializer(serializers.Serializer):

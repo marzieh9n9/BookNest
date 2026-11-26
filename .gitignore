@@ -16,6 +16,7 @@ __pycache__/
 
 # Generated files
 /staticfiles/
+.vercel/
 /media/
 
 # Editor settings
